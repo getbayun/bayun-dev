@@ -1,0 +1,139 @@
+name: Release
+
+on:
+  schedule:
+    # Not at the full hour, when GitHub is the busiest.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  look:
+    name: Look for changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.next.outputs.commit }}
+      # Empty when there is nothing to release.
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: getbayun/bayun
+          ref: main
+          fetch-depth: 0 # the version counts the changes
+          persist-credentials: false
+      - id: next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          checks=$(gh api --method GET repos/getbayun/bayun/actions/workflows/ci.yml/runs \
+            -f head_sha="$commit" -f branch=main -f event=push --jq '.workflow_runs[0].conclusion // "not finished"')
+          if [ "$checks" != success ]; then
+            echo "::notice::The checks of $commit: $checks"
+            exit
+          fi
+          latest=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
+          if [ -n "$latest" ]; then
+            gh release download "$latest" --pattern app.json --output "$RUNNER_TEMP/latest.json"
+          fi
+          tag=$(.github/release/early.sh ${latest:+"$RUNNER_TEMP/latest.json"})
+          echo "::notice::${tag:-Nothing new}"
+          {
+            echo "commit=$commit"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: look
+    if: needs.look.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Without a cache, so that nothing from another build gets into a release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: getbayun/bayun
+          ref: ${{ needs.look.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Flutter
+        run: .github/install-flutter.sh
+      - name: Install packages
+        run: flutter pub get --enforce-lockfile
+      - name: Build and describe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.look.outputs.tag }}
+        run: |
+          latest=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
+          if [ -n "$latest" ]; then
+            gh release download "$latest" --pattern app.json --output "$RUNNER_TEMP/latest.json"
+          fi
+          .github/release/build.sh "$TAG" ${latest:+"$RUNNER_TEMP/latest.json"}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+          retention-days: 1
+
+  # The key is only here, away from the build. Nobody approves this job (ADR-0094).
+  sign:
+    name: Sign and publish
+    needs: [look, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write # publishes the release
+    steps:
+      # Only the script. From the build come only the packages.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: getbayun/bayun
+          ref: ${{ needs.look.outputs.commit }}
+          persist-credentials: false
+          sparse-checkout: .github/release/sign.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Sign the packages
+        shell: bash # stops on an error before a pipe too
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          # Public. It never changes, or installed apps stop updating.
+          CERTIFICATE: "FINGERPRINT"
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/key.p12"' EXIT
+          (umask 077 && base64 --decode <<< "$KEYSTORE" > "$RUNNER_TEMP/key.p12")
+          .github/release/sign.sh release "$RUNNER_TEMP/key.p12" "$CERTIFICATE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.look.outputs.commit }}
+          TAG: ${{ needs.look.outputs.tag }}
+        run: |
+          {
+            echo "Early version of Bayun from [this state of the code](https://github.com/getbayun/bayun/commit/$COMMIT). It can have errors."
+            echo
+            echo "Newest changes since the last stable version:"
+            echo
+            jq --raw-output '.changes.en[] | "- \(.)"' signed/app.json
+          } > notes.md
+          # All tags are on the same commit here, so GitHub can't tell which release is the latest.
+          gh release create "$TAG" --latest --title "$TAG" --notes-file notes.md signed/*
