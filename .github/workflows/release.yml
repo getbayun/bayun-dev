@@ -116,7 +116,7 @@ jobs:
           KEYSTORE: ${{ secrets.KEYSTORE }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           # Public. It never changes, or installed apps stop updating.
-          CERTIFICATE: "FINGERPRINT"
+          CERTIFICATE: D5:1E:65:7F:72:35:47:09:2D:4E:C9:40:01:C8:60:3E:23:DE:60:AA:A7:69:A5:74:38:F3:6B:9E:A4:68:09:8B
         run: |
           trap 'rm -f "$RUNNER_TEMP/key.p12"' EXIT
           (umask 077 && base64 --decode <<< "$KEYSTORE" > "$RUNNER_TEMP/key.p12")
