@@ -14,6 +14,12 @@ After that the app finds new versions itself, in its settings under **Updates**.
 
 An early version can need a server built from the newest code. Then the app tells you to update the server first.
 
+Every package is signed with a certificate that has this SHA-256 fingerprint:
+
+```
+D5:1E:65:7F:72:35:47:09:2D:4E:C9:40:01:C8:60:3E:23:DE:60:AA:A7:69:A5:74:38:F3:6B:9E:A4:68:09:8B
+```
+
 ## Report a problem
 
 Open an [issue in the main repository](https://github.com/getbayun/bayun/issues) and give the whole version, such as `0.1.2-dev.7`.
