@@ -1,6 +1,6 @@
 # Bayun Dev
 
-Early versions of the [Bayun](https://github.com/getbayun/bayun) app for Android. They come out by themselves after changes in the code, so they are often new and can have errors. If you just want to read, take the stable app from [its releases](https://github.com/getbayun/bayun/releases).
+Early versions of the [Bayun](https://github.com/getbayun/bayun) app for Android. They come out by themselves after changes in the code, so they are often new and can have errors. For now this is the app to take if you want to read: the stable one in [its releases](https://github.com/getbayun/bayun/releases) is older and can't open comics yet.
 
 Bayun Dev is a separate app. It installs next to Bayun, with its own icon and settings, and doesn't touch the stable one.
 
@@ -26,7 +26,7 @@ Open an [issue in the main repository](https://github.com/getbayun/bayun/issues)
 
 ## How it works
 
-This repository has no code of the app, only the workflow that releases it. Every hour it looks at `main` in [getbayun/bayun](https://github.com/getbayun/bayun). When the app has changed and all checks passed, it builds, signs and publishes a new version. The decision is in [ADR-0094](https://github.com/getbayun/adr/blob/main/decisions/0094-bayun-dev.md).
+This repository has no code of the app, only the workflow that releases it. [getbayun/bayun](https://github.com/getbayun/bayun) starts it when all checks of a change in `main` have passed, and a schedule starts it every hour in case that fails. When the app has changed, it builds, signs and publishes a new version. The decisions are in [ADR-0094](https://github.com/getbayun/adr/blob/main/decisions/0094-bayun-dev.md) and [ADR-0100](https://github.com/getbayun/adr/blob/main/decisions/0100-start-of-early-versions.md).
 
 In `0.1.2-dev.7`, the last number is the count of changes since the last stable version. Numbers can be missing.
 
